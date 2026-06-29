@@ -1,0 +1,34 @@
+Network Traffic Visualization Tutorial
+
+Project: Visualizing network traffic on Google Earth/Google Maps using
+Python.
+
+Requirements: - Python 3.x - dpkt - geoip2 - Wireshark -
+GeoLite2-City.mmdb
+
+Install packages: pip install dpkt geoip2
+
+Step 1: Capture network traffic Use Wireshark and save the capture as
+wire.pcap.
+
+Step 2: Download the GeoLite2 database Download the GeoLite2-City
+database and place the file GeoLite2-City.mmdb in the project folder.
+
+Step 3: Project files wire.pcap GeoLite2-City.mmdb script.py
+
+Step 4: Run the script python script.py
+
+The program: - Reads packets from the PCAP file. - Extracts source and
+destination IP addresses. - Performs IP geolocation using GeoLite2. -
+Removes duplicate routes. - Skips identical coordinates. - Colors
+incoming and outgoing traffic. - Adds destination markers. - Generates
+output2.kml.
+
+Step 5: Open the KML file Import output2.kml into Google Earth or Google
+Maps.
+
+Features: - Modern GeoLite2 support - Duplicate filtering - Route
+limiting - City and country information - Destination markers - Google
+Earth compatible KML
+
+Output: output2.kml

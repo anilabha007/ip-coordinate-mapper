@@ -1,0 +1,210 @@
+import dpkt
+import socket
+import ipaddress
+import geoip2.database
+
+# Load GeoLite2 database
+reader = geoip2.database.Reader("GeoLite2-City.mmdb")
+
+# Replace this with your public IP
+PUBLIC_IP = "203.171.247.177"
+
+# Maximum number of routes
+MAX_ROUTES = 500
+
+# Store unique routes
+seen_routes = set()
+
+
+def main():
+    with open('wire.pcap', 'rb') as f:
+        pcap = dpkt.pcap.Reader(f)
+
+        kmlheader = '''<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+
+<Style id="outgoing">
+    <LineStyle>
+        <width>2</width>
+        <color>501400E6</color>
+    </LineStyle>
+</Style>
+
+<Style id="incoming">
+    <LineStyle>
+        <width>2</width>
+        <color>5000FF00</color>
+    </LineStyle>
+</Style>
+
+<Style id="marker">
+    <IconStyle>
+        <scale>0.8</scale>
+    </IconStyle>
+</Style>
+'''
+
+        kmlfooter = '''
+</Document>
+</kml>
+'''
+
+        kmldoc = kmlheader + plotIPs(pcap) + kmlfooter
+
+        with open("output2.kml", "w", encoding="utf-8") as out:
+            out.write(kmldoc)
+
+        print(f"Routes plotted: {len(seen_routes)}")
+        print("KML saved as output2.kml")
+
+    reader.close()
+
+
+def plotIPs(pcap):
+    kmlPts = ''
+
+    for ts, buf in pcap:
+
+        if len(seen_routes) >= MAX_ROUTES:
+            break
+
+        try:
+            eth = dpkt.ethernet.Ethernet(buf)
+
+            # Ignore non-IP packets
+            if not isinstance(eth.data, dpkt.ip.IP):
+                continue
+
+            ip = eth.data
+
+            src = socket.inet_ntoa(ip.src)
+            dst = socket.inet_ntoa(ip.dst)
+
+            kml = retKML(dst, src)
+
+            if kml:
+                kmlPts += kml
+
+        except Exception as e:
+            print("Packet error:", e)
+
+    return kmlPts
+
+
+def get_location(ip):
+    try:
+        response = reader.city(ip)
+
+        latitude = response.location.latitude
+        longitude = response.location.longitude
+        city = response.city.name
+        country = response.country.name
+
+        if latitude is None or longitude is None:
+            return None
+
+        return {
+            "lat": latitude,
+            "lon": longitude,
+            "city": city,
+            "country": country
+        }
+
+    except:
+        return None
+
+
+def retKML(dstip, srcip):
+    global seen_routes
+
+    try:
+        # Replace private IPs with public IP
+        if ipaddress.ip_address(srcip).is_private:
+            srcip = PUBLIC_IP
+
+        if ipaddress.ip_address(dstip).is_private:
+            dstip = PUBLIC_IP
+
+        src = get_location(srcip)
+        dst = get_location(dstip)
+
+        if src is None or dst is None:
+            return ''
+
+        srclatitude = src["lat"]
+        srclongitude = src["lon"]
+
+        dstlatitude = dst["lat"]
+        dstlongitude = dst["lon"]
+
+        # Skip identical locations
+        if (srclatitude == dstlatitude and
+                srclongitude == dstlongitude):
+            return ''
+
+        # Skip duplicate routes
+        route = (
+            round(srclatitude, 4),
+            round(srclongitude, 4),
+            round(dstlatitude, 4),
+            round(dstlongitude, 4)
+        )
+
+        if route in seen_routes:
+            return ''
+
+        seen_routes.add(route)
+
+        # Route color
+        if srcip == PUBLIC_IP:
+            style = "#outgoing"
+        else:
+            style = "#incoming"
+
+        kml = f'''
+<Placemark>
+    <name>{srcip} → {dstip}</name>
+
+    <description>
+Source: {src["city"]}, {src["country"]}
+Destination: {dst["city"]}, {dst["country"]}
+    </description>
+
+    <styleUrl>{style}</styleUrl>
+
+    <LineString>
+        <tessellate>1</tessellate>
+        <coordinates>
+            {srclongitude},{srclatitude},0
+            {dstlongitude},{dstlatitude},0
+        </coordinates>
+    </LineString>
+</Placemark>
+
+<Placemark>
+    <name>{dstip}</name>
+
+    <description>
+{dst["city"]}, {dst["country"]}
+    </description>
+
+    <styleUrl>#marker</styleUrl>
+
+    <Point>
+        <coordinates>
+            {dstlongitude},{dstlatitude},0
+        </coordinates>
+    </Point>
+</Placemark>
+'''
+
+        return kml
+
+    except Exception as e:
+        print("KML generation error:", e)
+        return ''
+
+
+if __name__ == '__main__':
+    main()
